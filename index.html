@@ -1,0 +1,249 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>SMS受信ビューア（Twilio連携用）</title>
+  <style>
+    body {
+      font-family: "Helvetica Neue", Arial, "Hiragino Kaku Gothic ProN", sans-serif;
+      background-color: #f0f2f5;
+      margin: 0;
+      padding: 24px;
+      color: #222;
+    }
+    .wrap {
+      max-width: 680px;
+      margin: 0 auto;
+      background: #fff;
+      border-radius: 12px;
+      padding: 24px;
+      box-shadow: 0 4px 16px rgba(0,0,0,0.08);
+    }
+    h1 {
+      font-size: 20px;
+      margin: 0 0 8px;
+    }
+    .sub {
+      font-size: 13px;
+      color: #666;
+      margin-bottom: 20px;
+    }
+    .config {
+      display: grid;
+      gap: 12px;
+      background: #f8f9fa;
+      padding: 16px;
+      border-radius: 8px;
+      margin-bottom: 20px;
+    }
+    label {
+      font-size: 13px;
+      font-weight: bold;
+      display: block;
+      margin-bottom: 4px;
+    }
+    input[type="text"] {
+      width: 100%;
+      box-sizing: border-box;
+      padding: 9px 12px;
+      font-size: 14px;
+      border: 1px solid #ccc;
+      border-radius: 6px;
+    }
+    .row {
+      display: flex;
+      gap: 8px;
+      align-items: center;
+      flex-wrap: wrap;
+    }
+    button {
+      padding: 9px 14px;
+      font-size: 14px;
+      font-weight: bold;
+      border: none;
+      border-radius: 6px;
+      cursor: pointer;
+    }
+    .btn-primary {
+      background: #0066cc;
+      color: #fff;
+    }
+    .btn-demo {
+      background: #6c757d;
+      color: #fff;
+    }
+    .btn-copy {
+      background: #198754;
+      color: #fff;
+      padding: 6px 12px;
+      font-size: 12px;
+    }
+    .msg-list {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .msg-card {
+      border: 1px solid #e0e0e0;
+      border-radius: 8px;
+      padding: 14px;
+      background: #fff;
+    }
+    .msg-meta {
+      font-size: 12px;
+      color: #666;
+      margin-bottom: 6px;
+      display: flex;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .msg-body {
+      font-size: 15px;
+      font-weight: bold;
+      margin-bottom: 8px;
+      word-break: break-all;
+    }
+    .status {
+      font-size: 13px;
+      color: #198754;
+      min-height: 18px;
+      margin-top: 8px;
+      font-weight: bold;
+    }
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <h1>SMS受信ビューア（バーチャル番号用）</h1>
+  <p class="sub">
+    HTML単体では番号発行・SMS受信ができないため、Twilio等のAPIエンドポイントからJSON配列を取得して表示・コピーする画面です。
+  </p>
+
+  <div class="config">
+    <div>
+      <label for="endpointUrl">受信メッセージ取得APIのURL（JSONを返すバックエンド/Webhook）</label>
+      <input type="text" id="endpointUrl" placeholder="例: https://your-server.example.com/api/sms">
+    </div>
+    <div class="row">
+      <button class="btn-primary" onclick="fetchMessages()">受信メッセージを更新</button>
+      <button class="btn-demo" onclick="loadDemo()">テスト表示（サンプルSMS）</button>
+    </div>
+    <div id="status" class="status"></div>
+  </div>
+
+  <div id="msgList" class="msg-list"></div>
+</div>
+
+<script>
+  const statusEl = document.getElementById('status');
+  const listEl = document.getElementById('msgList');
+
+  function setStatus(text, isError = false) {
+    statusEl.style.color = isError ? '#dc3545' : '#198754';
+    statusEl.textContent = text;
+  }
+
+  function copyText(text) {
+    navigator.clipboard.writeText(text).then(() => {
+      setStatus('コピーしました: ' + text);
+    }).catch(() => {
+      setStatus('コピーに失敗しました', true);
+    });
+  }
+
+  // 認証コード（4〜8桁の数字）を抽出してコピーしやすくする
+  function extractCode(body) {
+    const match = body.match(/\b\d{4,8}\b/);
+    return match ? match[0] : body;
+  }
+
+  function renderMessages(messages) {
+    listEl.innerHTML = '';
+    if (!Array.isArray(messages) || messages.length === 0) {
+      listEl.innerHTML = '<p style="color:#666;">受信メッセージはありません。</p>';
+      return;
+    }
+
+    messages.forEach(item => {
+      const code = extractCode(item.body || '');
+      const card = document.createElement('div');
+      card.className = 'msg-card';
+
+      const meta = document.createElement('div');
+      meta.className = 'msg-meta';
+      meta.innerHTML = `<span>送信元: ${escapeHtml(item.from || '不明')}</span><span>${escapeHtml(item.receivedAt || '')}</span>`;
+
+      const body = document.createElement('div');
+      body.className = 'msg-body';
+      body.textContent = item.body || '';
+
+      const actions = document.createElement('div');
+      actions.className = 'row';
+
+      const copyCodeBtn = document.createElement('button');
+      copyCodeBtn.className = 'btn-copy';
+      copyCodeBtn.textContent = `認証コード「${code}」をコピー`;
+      copyCodeBtn.onclick = () => copyText(code);
+
+      const copyAllBtn = document.createElement('button');
+      copyAllBtn.className = 'btn-demo';
+      copyAllBtn.textContent = '全文コピー';
+      copyAllBtn.onclick = () => copyText(item.body || '');
+
+      actions.appendChild(copyCodeBtn);
+      actions.appendChild(copyAllBtn);
+
+      card.appendChild(meta);
+      card.appendChild(body);
+      card.appendChild(actions);
+      listEl.appendChild(card);
+    });
+  }
+
+  function escapeHtml(str) {
+    return String(str)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
+
+  async function fetchMessages() {
+    const url = document.getElementById('endpointUrl').value.trim();
+    if (!url) {
+      setStatus('APIのURLを入力するか、「テスト表示」を押してください。', true);
+      return;
+    }
+    setStatus('取得中...');
+    try {
+      const res = await fetch(url);
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      const data = await res.json();
+      renderMessages(data);
+      setStatus('最新の受信データを読み込みました。');
+    } catch (err) {
+      setStatus('取得エラー: ' + err.message + '（CORS設定やURLを確認してください）', true);
+    }
+  }
+
+  function loadDemo() {
+    renderMessages([
+      {
+        from: '+12025550148',
+        receivedAt: '2026-12-06 09:40',
+        body: 'Your verification code is 849201. Do not share this code.'
+      },
+      {
+        from: 'ServiceAuth',
+        receivedAt: '2026-12-06 09:35',
+        body: '認証コード: 5392'
+      }
+    ]);
+    setStatus('サンプルSMSを表示中です。コードを押すとすぐコピーできます。');
+  }
+
+  loadDemo();
+</script>
+</body>
+</html>
